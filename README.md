@@ -23,6 +23,8 @@ cd frontend && npm install && npm start
 | GET | `/api/appointments/slots` | Obtener slots disponibles |
 | GET | `/api/appointments` | Listar todas las citas |
 | PATCH | `/api/appointments/:id/status` | Actualizar estado |
+| GET | `/api/specialists` | Listar especialistas |
+| GET | `/api/services` | Listar servicios y sus duraciones |
 
 ## Lógica de Validación (Regla de Oro)
 

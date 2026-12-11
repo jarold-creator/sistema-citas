@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { format, addDays, startOfWeek, isSameDay } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAppointments } from '../context/AppointmentContext';
@@ -12,11 +12,27 @@ export default function Calendar({ specialistId, onDateSelect, refreshKey = 0 })
   const [slots, setSlots] = useState([]);
   const [slotsLoading, setSlotsLoading] = useState(false);
 
+  const loadSlots = useCallback(async (date) => {
+    if (!specialistId) return;
+    setSlotsLoading(true);
+    const result = await getAvailableSlots(specialistId, format(date, 'yyyy-MM-dd'));
+    if (result.success) {
+      setSlots(result.data.slots);
+    } else {
+      setSlots([]);
+    }
+    setSlotsLoading(false);
+  }, [specialistId, getAvailableSlots]);
+
   useEffect(() => {
+    if (!specialistId) {
+      setSlots([]);
+      return;
+    }
     if (selectedDate) {
       loadSlots(selectedDate);
     }
-  }, [refreshKey]);
+  }, [specialistId, selectedDate, refreshKey, loadSlots]);
 
   const weekDays = useMemo(() => {
     const start = startOfWeek(currentWeek, { weekStartsOn: 1 });
@@ -30,21 +46,24 @@ export default function Calendar({ specialistId, onDateSelect, refreshKey = 0 })
     setSelectedDate(new Date());
   };
 
-  const loadSlots = async (date) => {
-    if (!specialistId) return;
-    setSlotsLoading(true);
-    const result = await getAvailableSlots(specialistId, format(date, 'yyyy-MM-dd'));
-    if (result.success) {
-      setSlots(result.data.slots);
-    }
-    setSlotsLoading(false);
-  };
-
   const handleDateClick = (date) => {
     setSelectedDate(date);
-    loadSlots(date);
     if (onDateSelect) onDateSelect(date);
   };
+
+  const visibleSlots = useMemo(() => {
+    const now = new Date();
+    if (!isSameDay(selectedDate, now)) {
+      return slots;
+    }
+
+    return slots.filter(slot => {
+      const [hours, minutes] = slot.time.split(':').map(Number);
+      const slotDate = new Date(selectedDate);
+      slotDate.setHours(hours, minutes, 0, 0);
+      return slotDate > now;
+    });
+  }, [slots, selectedDate]);
 
   const isToday = (date) => isSameDay(date, new Date());
   const isPast = (date) => {
@@ -116,37 +135,51 @@ export default function Calendar({ specialistId, onDateSelect, refreshKey = 0 })
         })}
       </div>
 
-      {slotsLoading && (
+      {!specialistId && (
+        <div style={styles.loading} role="status">
+          Selecciona un especialista para ver los horarios.
+        </div>
+      )}
+
+      {specialistId && slotsLoading && (
         <div style={styles.loading} role="status" aria-live="polite">
           Cargando horarios...
         </div>
       )}
 
-      {!slotsLoading && slots.length > 0 && (
+      {specialistId && !slotsLoading && slots.length > 0 && (
         <div style={styles.slotsContainer}>
           <h4 style={styles.slotsTitle}>Horarios disponibles</h4>
-          <div style={styles.slotsGrid} role="listbox" aria-label="Horarios">
-            {slots.map((slot, index) => (
-              <button
-                key={index}
-                disabled={!slot.available}
-                onClick={() => slot.available && onDateSelect(selectedDate, slot.time)}
-                style={{
-                  ...styles.slotButton,
-                  ...(slot.available ? {} : styles.slotButtonDisabled),
-                  ...(slot.blocked ? styles.slotButtonBlocked : {})
-                }}
-                role="option"
-                aria-selected={false}
-                aria-disabled={!slot.available}
-              >
-                <span>{slot.time}</span>
-                {slot.occupied && <span style={styles.slotLabel}>Ocupado</span>}
-                {slot.blocked && <span style={styles.slotLabel}>Bloqueado</span>}
-              </button>
-            ))}
-          </div>
+          {visibleSlots.length === 0 ? (
+            <p style={styles.emptySlots}>No quedan horarios disponibles para este día.</p>
+          ) : (
+            <div style={styles.slotsGrid} role="listbox" aria-label="Horarios">
+              {visibleSlots.map((slot, index) => (
+                <button
+                  key={index}
+                  disabled={!slot.available}
+                  onClick={() => slot.available && onDateSelect(selectedDate, slot.time)}
+                  style={{
+                    ...styles.slotButton,
+                    ...(slot.available ? {} : styles.slotButtonDisabled),
+                    ...(slot.blocked ? styles.slotButtonBlocked : {})
+                  }}
+                  role="option"
+                  aria-selected={false}
+                  aria-disabled={!slot.available}
+                >
+                  <span>{slot.time}</span>
+                  {slot.occupied && <span style={styles.slotLabel}>Ocupado</span>}
+                  {slot.blocked && <span style={styles.slotLabel}>Bloqueado</span>}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
+      )}
+
+      {specialistId && !slotsLoading && slots.length === 0 && (
+        <p style={styles.emptySlots}>No hay horarios disponibles para este día.</p>
       )}
     </section>
   );
@@ -262,6 +295,13 @@ const styles = {
     color: '#333',
     fontSize: '16px',
     fontWeight: '600'
+  },
+  emptySlots: {
+    textAlign: 'center',
+    padding: '16px',
+    margin: 0,
+    color: '#666',
+    fontSize: '14px'
   },
   slotsGrid: {
     display: 'grid',

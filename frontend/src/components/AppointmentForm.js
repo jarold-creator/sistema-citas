@@ -1,19 +1,34 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { format } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAppointments } from '../context/AppointmentContext';
 
-export default function AppointmentForm({ specialistId, selectedDate, selectedTime, onSuccess }) {
+export default function AppointmentForm({
+  specialistId,
+  specialistName,
+  selectedDate,
+  selectedTime,
+  services = [],
+  onSuccess
+}) {
   const { createAppointment, loading } = useAppointments();
   const [formData, setFormData] = useState({
     clientName: '',
     clientEmail: '',
     clientPhone: '',
-    serviceId: 1,
+    serviceId: '',
     notes: ''
   });
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    if (services.length === 0) return;
+    setFormData(prev => {
+      const exists = services.some(service => service.id === Number(prev.serviceId));
+      return exists ? prev : { ...prev, serviceId: services[0].id };
+    });
+  }, [services]);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -30,16 +45,25 @@ export default function AppointmentForm({ specialistId, selectedDate, selectedTi
       return;
     }
 
+    const serviceId = parseInt(formData.serviceId, 10);
+    if (!serviceId) {
+      setError('Por favor selecciona un servicio');
+      return;
+    }
+
+    const selectedService = services.find(service => service.id === serviceId);
+    const durationMinutes = selectedService?.duration_minutes || 60;
+
     // Enviamos la hora local sin offset: la API y la BD trabajan con la
     // hora de pared de la clínica, no con un instante UTC.
     const [hours, minutes] = selectedTime.split(':').map(Number);
     const startTime = new Date(selectedDate);
     startTime.setHours(hours, minutes, 0, 0);
-    const endTime = new Date(startTime.getTime() + 60 * 60 * 1000);
+    const endTime = new Date(startTime.getTime() + durationMinutes * 60 * 1000);
 
     const result = await createAppointment({
       specialistId,
-      serviceId: parseInt(formData.serviceId),
+      serviceId,
       clientName: formData.clientName,
       clientEmail: formData.clientEmail,
       clientPhone: formData.clientPhone,
@@ -50,7 +74,13 @@ export default function AppointmentForm({ specialistId, selectedDate, selectedTi
 
     if (result.success) {
       setSuccess(true);
-      setFormData({ clientName: '', clientEmail: '', clientPhone: '', serviceId: 1, notes: '' });
+      setFormData({
+        clientName: '',
+        clientEmail: '',
+        clientPhone: '',
+        serviceId: services[0]?.id || '',
+        notes: ''
+      });
       if (onSuccess) onSuccess(result.data);
       setTimeout(() => setSuccess(false), 3000);
     } else {
@@ -75,6 +105,13 @@ export default function AppointmentForm({ specialistId, selectedDate, selectedTi
         >
           <span aria-hidden="true">📅</span>
           <span> {dateLabel} - {selectedTime}</span>
+        </div>
+      )}
+
+      {specialistName && (
+        <div style={styles.specialistInfo}>
+          <span aria-hidden="true">👨‍⚕️</span>
+          <span>{specialistName}</span>
         </div>
       )}
 
@@ -153,10 +190,14 @@ export default function AppointmentForm({ specialistId, selectedDate, selectedTi
             value={formData.serviceId}
             onChange={handleChange}
             style={styles.input}
+            disabled={services.length === 0}
           >
-            <option value={1}>Consulta General (60 min)</option>
-            <option value={2}>Revisión Pediátrica (45 min)</option>
-            <option value={3}>Tratamiento Dermatológico (90 min)</option>
+            {!formData.serviceId && <option value="">Selecciona un servicio</option>}
+            {services.map(service => (
+              <option key={service.id} value={service.id}>
+                {service.name} ({service.duration_minutes} min)
+              </option>
+            ))}
           </select>
         </div>
 
@@ -215,6 +256,15 @@ const styles = {
     display: 'flex',
     alignItems: 'center',
     gap: '8px'
+  },
+  specialistInfo: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '8px',
+    marginBottom: '16px',
+    color: '#333',
+    fontSize: '14px',
+    fontWeight: '500'
   },
   error: {
     backgroundColor: '#ffebee',

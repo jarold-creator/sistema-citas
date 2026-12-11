@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useCallback } from 'react';
 import { format, isSameDay, parseISO } from 'date-fns';
 import { es } from 'date-fns/locale';
 import { useAppointments } from '../context/AppointmentContext';
@@ -30,7 +30,7 @@ const STATUS_CONFIG = {
   cancelled: { label: 'Cancelada', color: '#f44336', bg: '#ffebee' }
 };
 
-export default function AppointmentsList({ refreshKey = 0, selectedDate = null, onStatusChange }) {
+export default function AppointmentsList({ refreshKey = 0, selectedDate = null, services = [], onStatusChange }) {
   const { getAllAppointments, updateStatus, updateAppointment, deleteAppointment, loading } = useAppointments();
   const [appointments, setAppointments] = useState([]);
   const [filter, setFilter] = useState('all');
@@ -38,16 +38,16 @@ export default function AppointmentsList({ refreshKey = 0, selectedDate = null, 
   const [editForm, setEditForm] = useState({});
   const [deletingId, setDeletingId] = useState(null);
 
-  const loadAppointments = async () => {
+  const loadAppointments = useCallback(async () => {
     const result = await getAllAppointments();
     if (result.success) {
       setAppointments(result.data);
     }
-  };
+  }, [getAllAppointments]);
 
   React.useEffect(() => {
     loadAppointments();
-  }, [refreshKey, selectedDate]);
+  }, [loadAppointments, refreshKey, selectedDate]);
 
   const handleStatusChange = async (id, newStatus) => {
     const result = await updateStatus(id, newStatus);
@@ -136,7 +136,7 @@ export default function AppointmentsList({ refreshKey = 0, selectedDate = null, 
       <div style={styles.header}>
         <div style={styles.headerRow}>
           <h3 style={styles.title}>
-            📋 Citas del {dateLabel}
+            {selectedDate ? `📋 Citas del ${dateLabel}` : '📋 Todas las citas'}
             {selectedDate && <span style={styles.count}>({totalCount})</span>}
           </h3>
           <button 
@@ -222,9 +222,14 @@ export default function AppointmentsList({ refreshKey = 0, selectedDate = null, 
                       onChange={(e) => setEditForm({ ...editForm, serviceId: parseInt(e.target.value) })}
                       style={styles.editInput}
                     >
-                      <option value={1}>Consulta General (60 min)</option>
-                      <option value={2}>Revisión Pediátrica (45 min)</option>
-                      <option value={3}>Tratamiento Dermatológico (90 min)</option>
+                      {!services.some(service => service.id === editForm.serviceId) && (
+                        <option value={editForm.serviceId}>Servicio #{editForm.serviceId}</option>
+                      )}
+                      {services.map(service => (
+                        <option key={service.id} value={service.id}>
+                          {service.name} ({service.duration_minutes} min)
+                        </option>
+                      ))}
                     </select>
                     <textarea
                       placeholder="Notas"
